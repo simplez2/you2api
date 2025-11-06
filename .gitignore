@@ -5,6 +5,7 @@
 *.so
 *.dylib
 main
+you2api
 
 # 测试文件
 *.test
