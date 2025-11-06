@@ -149,43 +149,65 @@ type ModelDetail struct {
 
 // modelMap 存储 OpenAI 模型名称到 You.com 模型名称的映射。
 var modelMap = map[string]string{
+	// DeepSeek 模型
 	"deepseek-reasoner":       "deepseek_r1",
 	"deepseek-chat":           "deepseek_v3",
+
+	// OpenAI 模型
 	"o3-mini-high":            "openai_o3_mini_high",
 	"o1":                      "openai_o1",
-	"gpt5":                     "gpt_5",
+	"o3":                      "openai_o3",
+	"o3-pro":                  "openai_o3_pro",
+	"o4-mini-high":            "openai_o4_mini_high",
+	"gpt5":                    "gpt_5",
 	"gpt5-mini":               "gpt_5_mini",
 	"gpt-4o":                  "gpt_4o",
 	"gpt-4o-mini":             "gpt_4o_mini",
+	"gpt-4.1":                 "gpt_4_1",
+	"gpt-4.1-mini":            "gpt_4_1_mini",
+	"gpt-4.1-nano":            "gpt_4_1_nano",
+
+	// Claude 模型
 	"claude-3-opus":           "claude_3_opus",
 	"claude-3.5-sonnet":       "claude_3_5_sonnet",
+	"claude-3.7-sonnet":       "claude_3_7_sonnet",
+	"claude-3.7-sonnet-think": "claude_3_7_sonnet_thinking",
+	"claude-4-sonnet":         "claude_4_sonnet",
+	"claude-4-sonnet-think":   "claude_4_sonnet_thinking",
+	"claude-4.5-sonnet":       "claude_4_5_sonnet",
+	"claude-4.5-sonnet-think": "claude_4_5_sonnet_thinking",
+	"claude-4-opus":           "claude_4_opus",
+	"claude-4-opus-think":     "claude_4_opus_thinking",
+	"claude-4.1-opus":         "claude_4_1_opus",
+	"claude-4.1-opus-think":   "claude_4_1_opus_thinking",
+	"claude-4.5-haiku":        "claude_4_5_haiku",
+
+	// Gemini 模型
 	"gemini-1.5-pro":          "gemini_1_5_pro",
 	"gemini-2.0-flash":        "gemini_2_flash",
+	"gemini-2.5-pro":          "gemini_2_5_pro_preview",
+	"gemini-2.5-flash":        "gemini_2_5_flash",
+
+	// Llama 模型
 	"llama-3.3-70b":           "llama3_3_70b",
 	"llama-4-maverick":        "llama4_maverick",
 	"llama-4-scout":           "llama4_scout",
+	"llama-4-behemoth":        "llama4_behemoth",
+
+	// Grok 模型
+	"grok-4":                  "grok_4",
+	"grok-3-beta":             "grok_3",
+	"grok-3-mini":             "grok_3_mini",
+	"grok-2":                  "grok_2",
+
+	// 其他模型
 	"mistral-large-2":         "mistral_large_2",
 	"qwen3-235b":              "qwen3_235b",
 	"qwq-32b":                 "qwq_32b",
 	"qwen-2.5-72b":            "qwen2p5_72b",
 	"qwen-2.5-coder-32b":      "qwen2p5_coder_32b",
 	"command-r-plus":          "command_r_plus",
-	"claude-3-7-sonnet":       "claude_3_7_sonnet",
-	"claude-3-7-sonnet-think": "claude_3_7_sonnet_thinking",
-        "claude-4-sonnet":         "claude_4_sonnet",
-	"claude-4-sonnet-think":   "claude_4_sonnet_thinking",
-        "claude-4-opus":           "claude_4_opus",
-	"claude-4-opus-think":     "claude_4_opus_thinking",
-	"gemini-2.5-pro":	   "gemini_2_5_pro_preview",
-	"o3":	   "openai_o3",
-	"o3-pro":	   "openai_o3_pro",
-	"o4-mini-high":	   "openai_o4_mini_high",
-	"gpt-4.1":	   "gpt_4_1",
-	"grok-4":	   "grok_4",
-	"grok-3-beta":	   "grok_3",
-	"grok-3-mini":	   "grok_3_mini",
-	"grok-2":	   "grok_2",
-        "nous-hermes-2":	   "nous_hermes_2",
+	"nous-hermes-2":           "nous_hermes_2",
 }
 
 // getReverseModelMap 创建并返回 modelMap 的反向映射（You.com 模型名称 -> OpenAI 模型名称）。
@@ -195,6 +217,30 @@ func getReverseModelMap() map[string]string {
 		reverse[v] = k
 	}
 	return reverse
+}
+
+// isThinkingModel 检查模型是否是思维链模型
+func isThinkingModel(openAIModel string) bool {
+	thinkingModels := []string{
+		"deepseek-reasoner",
+		"claude-3.7-sonnet-think",
+		"claude-4-sonnet-think",
+		"claude-4.5-sonnet-think",
+		"claude-4-opus-think",
+		"claude-4.1-opus-think",
+		"o1",
+		"o3-mini-high",
+		"o3",
+		"o3-pro",
+		"o4-mini-high",
+	}
+
+	for _, model := range thinkingModels {
+		if model == openAIModel {
+			return true
+		}
+	}
+	return false
 }
 
 // mapModelName 将 OpenAI 模型名称映射到 You.com 模型名称。
@@ -979,11 +1025,15 @@ func handleNonStreamingResponse(w http.ResponseWriter, youReq *http.Request) {
 	defer resp.Body.Close()
 
 	var fullResponse strings.Builder
+	var thinkingContent strings.Builder
 	scanner := bufio.NewScanner(resp.Body)
 
 	// 设置 scanner 的缓冲区大小（可选，但对于大型响应很重要）
 	buf := make([]byte, 0, 64*1024)
 	scanner.Buffer(buf, 1024*1024)
+
+	isThinking := isThinkingModel(originalModel)
+	inThinkingBlock := false
 
 	// 逐行扫描响应，寻找 youChatToken 事件
 	for scanner.Scan() {
@@ -998,13 +1048,56 @@ func handleNonStreamingResponse(w http.ResponseWriter, youReq *http.Request) {
 			if err := json.Unmarshal([]byte(strings.TrimPrefix(data, "data: ")), &token); err != nil {
 				continue // 如果解析失败，则跳过
 			}
-			fullResponse.WriteString(token.YouChatToken) // 将 token 添加到完整响应中
+
+			content := token.YouChatToken
+
+			// 处理思维链内容
+			if isThinking {
+				// 检测思维块开始
+				if strings.Contains(content, "<think>") {
+					inThinkingBlock = true
+					content = strings.Replace(content, "<think>", "", 1)
+				}
+
+				// 如果在思维块中，收集到思维内容中
+				if inThinkingBlock {
+					if strings.Contains(content, "</think>") {
+						inThinkingBlock = false
+						content = strings.Replace(content, "</think>", "", 1)
+						thinkingContent.WriteString(content)
+						continue
+					}
+					thinkingContent.WriteString(content)
+					continue
+				}
+			}
+
+			fullResponse.WriteString(content) // 将 token 添加到完整响应中
+		}
+
+		// 处理思维链专用事件
+		if strings.HasPrefix(line, "event: reasoning") || strings.HasPrefix(line, "event: thinking") {
+			scanner.Scan()
+			data := scanner.Text()
+
+			var reasoningData map[string]interface{}
+			if err := json.Unmarshal([]byte(strings.TrimPrefix(data, "data: ")), &reasoningData); err == nil {
+				if reasoningContentStr, ok := reasoningData["content"].(string); ok {
+					thinkingContent.WriteString(reasoningContentStr)
+				}
+			}
 		}
 	}
 
 	if scanner.Err() != nil {
 		http.Error(w, "Error reading response", http.StatusInternalServerError)
 		return
+	}
+
+	// 如果有思维链内容，将其添加到响应前面
+	finalContent := fullResponse.String()
+	if thinkingContent.Len() > 0 {
+		finalContent = "[思维过程]\n" + thinkingContent.String() + "\n\n[回答]\n" + finalContent
 	}
 
 	// 构建 OpenAI 格式的非流式响应
@@ -1017,7 +1110,7 @@ func handleNonStreamingResponse(w http.ResponseWriter, youReq *http.Request) {
 			{
 				Message: Message{
 					Role:    "assistant",
-					Content: fullResponse.String(), // 完整的响应内容
+					Content: finalContent, // 完整的响应内容
 				},
 				Index:        0,
 				FinishReason: "stop", // 停止原因
@@ -1048,16 +1141,53 @@ func handleStreamingResponse(w http.ResponseWriter, youReq *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 
 	scanner := bufio.NewScanner(resp.Body)
-	// 逐行扫描响应，寻找 youChatToken 事件
+	isThinking := isThinkingModel(originalModel)
+	inThinkingBlock := false
+	thinkingBuffer := strings.Builder{}
+
+	// 逐行扫描响应，寻找各种事件
 	for scanner.Scan() {
 		line := scanner.Text()
 
+		// 处理 youChatToken 事件（主要内容）
 		if strings.HasPrefix(line, "event: youChatToken") {
 			scanner.Scan()         // 读取下一行 (data 行)
 			data := scanner.Text() // 获取数据行
 
 			var token YouChatResponse
 			json.Unmarshal([]byte(strings.TrimPrefix(data, "data: ")), &token) // 解析 JSON
+
+			content := token.YouChatToken
+
+			// 如果是思维链模型，检测思维链标记
+			if isThinking {
+				// 检测 <think> 标记的开始
+				if strings.Contains(content, "<think>") {
+					inThinkingBlock = true
+					thinkingBuffer.Reset()
+					// 输出思维链开始标记
+					sendStreamChunk(w, "[思维过程开始]\n")
+					content = strings.Replace(content, "<think>", "", 1)
+				}
+
+				// 如果在思维块中，收集内容
+				if inThinkingBlock {
+					thinkingBuffer.WriteString(content)
+
+					// 检测 </think> 标记的结束
+					if strings.Contains(content, "</think>") {
+						inThinkingBlock = false
+						thinkingContent := strings.Replace(thinkingBuffer.String(), "</think>", "", 1)
+						// 输出思维链内容
+						sendStreamChunk(w, thinkingContent)
+						sendStreamChunk(w, "\n[思维过程结束]\n\n")
+						continue
+					}
+					// 输出思维链中的内容
+					sendStreamChunk(w, content)
+					continue
+				}
+			}
 
 			// 构建 OpenAI 格式的流式响应块
 			openAIResp := OpenAIStreamResponse{
@@ -1068,7 +1198,7 @@ func handleStreamingResponse(w http.ResponseWriter, youReq *http.Request) {
 				Choices: []Choice{
 					{
 						Delta: Delta{
-							Content: token.YouChatToken, // 增量内容
+							Content: content, // 增量内容
 						},
 						Index:        0,
 						FinishReason: "", // 流式响应中通常为空
@@ -1080,8 +1210,44 @@ func handleStreamingResponse(w http.ResponseWriter, youReq *http.Request) {
 			fmt.Fprintf(w, "data: %s\n\n", string(respBytes)) // 写入响应数据
 			w.(http.Flusher).Flush()                          // 立即刷新输出
 		}
+
+		// 处理可能的思维链专用事件
+		if strings.HasPrefix(line, "event: reasoning") || strings.HasPrefix(line, "event: thinking") {
+			scanner.Scan()
+			data := scanner.Text()
+
+			// 提取思维内容
+			var reasoningData map[string]interface{}
+			if err := json.Unmarshal([]byte(strings.TrimPrefix(data, "data: ")), &reasoningData); err == nil {
+				if reasoningContent, ok := reasoningData["content"].(string); ok {
+					sendStreamChunk(w, "[思维过程]\n"+reasoningContent+"\n\n")
+				}
+			}
+		}
+	}
+}
+
+// sendStreamChunk 发送流式响应块的辅助函数
+func sendStreamChunk(w http.ResponseWriter, content string) {
+	openAIResp := OpenAIStreamResponse{
+		ID:      "chatcmpl-" + fmt.Sprintf("%d", time.Now().Unix()),
+		Object:  "chat.completion.chunk",
+		Created: time.Now().Unix(),
+		Model:   reverseMapModelName(mapModelName(originalModel)),
+		Choices: []Choice{
+			{
+				Delta: Delta{
+					Content: content,
+				},
+				Index:        0,
+				FinishReason: "",
+			},
+		},
 	}
 
+	respBytes, _ := json.Marshal(openAIResp)
+	fmt.Fprintf(w, "data: %s\n\n", string(respBytes))
+	w.(http.Flusher).Flush()
 }
 
 // 获取上传文件所需的 nonce
